@@ -398,11 +398,11 @@ GO
 
 IF NOT EXISTS (
   SELECT 1 FROM sys.indexes
-  WHERE name = 'IX_identity_provider_user_user_id'
-    AND object_id = OBJECT_ID(N'planka.[identity_provider_user]')
+  WHERE name = 'IX_trusted_device_user_id_expires_at'
+    AND object_id = OBJECT_ID(N'planka.[trusted_device]')
 )
 BEGIN
-  CREATE INDEX IX_identity_provider_user_user_id ON planka.[identity_provider_user] (user_id);
+  CREATE INDEX IX_trusted_device_user_id_expires_at ON planka.[trusted_device] (user_id, expires_at);
 END;
 GO
 
@@ -493,6 +493,26 @@ IF NOT EXISTS (
 )
 BEGIN
   CREATE INDEX IX_webhook_board_id ON planka.[webhook] (board_id);
+END;
+GO
+
+IF NOT EXISTS (
+  SELECT 1 FROM sys.indexes
+  WHERE name = 'IX_webhook_project_id'
+    AND object_id = OBJECT_ID(N'planka.[webhook]')
+)
+BEGIN
+  CREATE INDEX IX_webhook_project_id ON planka.[webhook] (project_id);
+END;
+GO
+
+IF NOT EXISTS (
+  SELECT 1 FROM sys.indexes
+  WHERE name = 'IX_webhook_user_id'
+    AND object_id = OBJECT_ID(N'planka.[webhook]')
+)
+BEGIN
+  CREATE INDEX IX_webhook_user_id ON planka.[webhook] (user_id);
 END;
 GO
 

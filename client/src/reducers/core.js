@@ -15,6 +15,10 @@ const initialState = {
   isLogouting: false,
   isFavoritesEnabled: false,
   isEditModeEnabled: false,
+  // Bumped by every "focus the board filter" request. Filters watches the
+  // number rather than a flag so pressing the shortcut again brings the caret
+  // back even when nothing about the filter has changed.
+  filterFocusNonce: 0,
   modal: null,
   clipboard: null,
   config: null,
@@ -26,6 +30,7 @@ const initialState = {
   projectsSearch: '',
   projectsOrder: ProjectOrders.BY_DEFAULT,
   isHiddenProjectsVisible: false, // TODO: refactor?
+  autoLogoutWarning: null,
 };
 
 // eslint-disable-next-line default-param-last
@@ -107,6 +112,11 @@ export default (state = initialState, { type, payload }) => {
         ...state,
         isEditModeEnabled: payload.isEnabled,
       };
+    case ActionTypes.BOARD_FILTER_FOCUS:
+      return {
+        ...state,
+        filterFocusNonce: state.filterFocusNonce + 1,
+      };
     case ActionTypes.HOME_VIEW_UPDATE:
       return {
         ...state,
@@ -116,6 +126,18 @@ export default (state = initialState, { type, payload }) => {
       return {
         ...state,
         isLogouting: true,
+      };
+    case ActionTypes.AUTO_LOGOUT_WARNING_SHOW:
+      return {
+        ...state,
+        autoLogoutWarning: {
+          expiresAt: payload.expiresAt,
+        },
+      };
+    case ActionTypes.AUTO_LOGOUT_WARNING_DISMISS:
+      return {
+        ...state,
+        autoLogoutWarning: null,
       };
     case ActionTypes.MODAL_OPEN:
       return {

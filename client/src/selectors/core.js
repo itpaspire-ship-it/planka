@@ -11,9 +11,13 @@ export const selectIsFavoritesEnabled = ({ core: { isFavoritesEnabled } }) => is
 
 export const selectIsEditModeEnabled = ({ core: { isEditModeEnabled } }) => isEditModeEnabled;
 
+export const selectFilterFocusNonce = ({ core: { filterFocusNonce } }) => filterFocusNonce;
+
 export const selectClipboard = ({ core: { clipboard } }) => clipboard;
 
 export const selectConfig = ({ core: { config } }) => config;
+
+export const selectAutoLogoutWarning = ({ core: { autoLogoutWarning } }) => autoLogoutWarning;
 
 export const selectRecentCardId = ({ core: { recentCardId } }) => recentCardId;
 
@@ -33,8 +37,10 @@ export default {
   selectIsLogouting,
   selectIsFavoritesEnabled,
   selectIsEditModeEnabled,
+  selectFilterFocusNonce,
   selectClipboard,
   selectConfig,
+  selectAutoLogoutWarning,
   selectRecentCardId,
   selectPrevCardId,
   selectHomeView,

@@ -3,6 +3,7 @@
  * Licensed under the Fair Use License: https://github.com/plankanban/planka/blob/master/LICENSE.md
  */
 
+const path = require('path');
 const dotenv = require('dotenv');
 const _ = require('lodash');
 

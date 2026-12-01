@@ -53,6 +53,7 @@ const FiniteContent = React.memo(() => {
     <View
       cardIds={cardIds}
       ganttItems={ganttItems}
+      isReorderingEnabled={board.view === BoardViews.LIST}
       onCardCreate={canAddCard ? handleCardCreate : undefined}
       onCardPaste={canAddCard ? handleCardPaste : undefined}
     />

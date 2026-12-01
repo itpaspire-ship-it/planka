@@ -230,15 +230,9 @@ BEGIN
 END;
 GO
 
-IF NOT EXISTS (SELECT 1 FROM sys.key_constraints WHERE name = 'PK_identity_provider_user' AND parent_object_id = OBJECT_ID(N'planka.[identity_provider_user]'))
+IF NOT EXISTS (SELECT 1 FROM sys.key_constraints WHERE name = 'PK_trusted_device' AND parent_object_id = OBJECT_ID(N'planka.[trusted_device]'))
 BEGIN
-  ALTER TABLE planka.[identity_provider_user] ADD CONSTRAINT PK_identity_provider_user PRIMARY KEY (id);
-END;
-GO
-
-IF NOT EXISTS (SELECT 1 FROM sys.key_constraints WHERE name = 'UQ_identity_provider_user_issuer_sub' AND parent_object_id = OBJECT_ID(N'planka.[identity_provider_user]'))
-BEGIN
-  ALTER TABLE planka.[identity_provider_user] ADD CONSTRAINT UQ_identity_provider_user_issuer_sub UNIQUE (issuer, sub);
+  ALTER TABLE planka.[trusted_device] ADD CONSTRAINT PK_trusted_device PRIMARY KEY (id);
 END;
 GO
 

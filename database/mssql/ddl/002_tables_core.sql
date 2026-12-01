@@ -28,7 +28,6 @@ BEGIN
     default_editor_mode NVARCHAR(255) NOT NULL,
     default_home_view NVARCHAR(255) NOT NULL,
     default_projects_order NVARCHAR(255) NOT NULL,
-    is_sso_user BIT NOT NULL,
     is_deactivated BIT NOT NULL,
     created_at DATETIME2(3) NULL,
     updated_at DATETIME2(3) NULL,
@@ -37,7 +36,12 @@ BEGIN
     terms_accepted_at DATETIME2(3) NULL,
     api_key_prefix NVARCHAR(255) NULL,
     api_key_hash NVARCHAR(255) NULL,
-    api_key_created_at DATETIME2(3) NULL
+    api_key_created_at DATETIME2(3) NULL,
+    auto_logout_mode NVARCHAR(255) NOT NULL CONSTRAINT DF_user_account_auto_logout_mode DEFAULT (N'30m'),
+    totp_secret NVARCHAR(MAX) NULL,
+    is_totp_enabled BIT NOT NULL CONSTRAINT DF_user_account_is_totp_enabled DEFAULT (0),
+    totp_enabled_at DATETIME2(3) NULL,
+    totp_recovery_codes NVARCHAR(MAX) NULL
   );
 END;
 GO
@@ -85,7 +89,8 @@ BEGIN
     created_at DATETIME2(3) NULL,
     updated_at DATETIME2(3) NULL,
     expand_task_lists_by_default BIT NOT NULL,
-    display_card_ages BIT NOT NULL
+    display_card_ages BIT NOT NULL,
+    show_card_counter BIT NOT NULL CONSTRAINT DF_board_show_card_counter DEFAULT (0)
   );
 END;
 GO
@@ -275,7 +280,8 @@ BEGIN
     created_at DATETIME2(3) NULL,
     updated_at DATETIME2(3) NULL,
     deleted_at DATETIME2(3) NULL,
-    pending_token NVARCHAR(MAX) NULL
+    pending_token NVARCHAR(MAX) NULL,
+    pending_token_attempts INT NOT NULL CONSTRAINT DF_session_pending_token_attempts DEFAULT (0)
   );
 END;
 GO
@@ -325,13 +331,23 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'planka.[identity_provider_user]', N'U') IS NULL
+IF OBJECT_ID(N'planka.[trusted_device]', N'U') IS NULL
 BEGIN
-  CREATE TABLE planka.[identity_provider_user] (
-    id BIGINT NOT NULL CONSTRAINT DF_identity_provider_user_id DEFAULT (NEXT VALUE FOR planka.next_id_seq),
+  CREATE TABLE planka.[trusted_device] (
+    id BIGINT NOT NULL CONSTRAINT DF_trusted_device_id DEFAULT (NEXT VALUE FOR planka.next_id_seq),
     user_id BIGINT NOT NULL,
-    issuer NVARCHAR(255) NOT NULL,
-    sub NVARCHAR(255) NOT NULL,
+    token_hash NVARCHAR(MAX) NOT NULL,
+    user_agent_summary NVARCHAR(MAX) NULL,
+    browser_name NVARCHAR(MAX) NULL,
+    browser_version NVARCHAR(MAX) NULL,
+    os_name NVARCHAR(MAX) NULL,
+    os_version NVARCHAR(MAX) NULL,
+    device_type NVARCHAR(MAX) NULL,
+    device_vendor NVARCHAR(MAX) NULL,
+    device_model NVARCHAR(MAX) NULL,
+    [label] NVARCHAR(MAX) NULL,
+    expires_at DATETIME2(3) NOT NULL,
+    last_used_at DATETIME2(3) NULL,
     created_at DATETIME2(3) NULL,
     updated_at DATETIME2(3) NULL
   );
@@ -427,7 +443,9 @@ BEGIN
     events NVARCHAR(MAX) NULL,
     excluded_events NVARCHAR(MAX) NULL,
     created_at DATETIME2(3) NULL,
-    updated_at DATETIME2(3) NULL
+    updated_at DATETIME2(3) NULL,
+    project_id BIGINT NULL,
+    user_id BIGINT NULL
   );
 END;
 GO

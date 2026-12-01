@@ -54,14 +54,14 @@ spec:
             - name: http
               containerPort: {{ .Values.service.containerPort | default 1337 }}
               protocol: TCP
+          {{- if .Values.livenessProbe.enabled }}
           livenessProbe:
-            httpGet:
-              path: /
-              port: http
+            {{- include "planka.probe" .Values.livenessProbe | nindent 12 }}
+          {{- end }}
+          {{- if .Values.readinessProbe.enabled }}
           readinessProbe:
-            httpGet:
-              path: /
-              port: http
+            {{- include "planka.probe" .Values.readinessProbe | nindent 12 }}
+          {{- end }}
           volumeMounts:
             - mountPath: /app/data
               subPath: data
@@ -133,9 +133,12 @@ spec:
               {{- if .Values.baseUrl }}
               value: {{ .Values.baseUrl }}
               {{- else if .Values.ingress.enabled }}
-              value: {{ printf "https://%s" (first .Values.ingress.hosts).host }}
+              {{- /* The scheme has to follow the ingress. Announcing https on an
+                     ingress served over http gives a base url the browser never
+                     matches, which is a blank page and a socket that never connects. */}}
+              value: http{{ if .Values.ingress.tls }}s{{ end }}://{{ (first .Values.ingress.hosts).host }}
               {{- else }}
-              value: http://localhost:3000
+              value: {{ .Values.defaultBaseUrl }}
               {{- end }}
             - name: SECRET_KEY
               {{- if .Values.existingSecretkeySecret }}
@@ -172,33 +175,6 @@ spec:
           {{ range $k, $v := .Values.env }}
             - name: {{ $k | quote }}
               value: {{ $v | quote }}
-          {{- end }}
-          {{- if .Values.oidc.enabled }}
-          {{- $secretName := default (printf "%s-oidc" (include "planka.fullname" .)) .Values.oidc.existingSecret }}
-            - name: OIDC_CLIENT_ID
-              valueFrom:
-                secretKeyRef:
-                  key:  clientId
-                  name: {{ $secretName }}
-            - name: OIDC_CLIENT_SECRET
-              valueFrom:
-                secretKeyRef:
-                  key:  clientSecret
-                  name: {{ $secretName }}
-            - name: OIDC_ISSUER
-              value: {{ required "issuerUrl is required when configuring OIDC" .Values.oidc.issuerUrl | quote }}
-            - name: OIDC_SCOPES
-              value: {{ join " " .Values.oidc.scopes | default "openid profile email" | quote }}
-          {{- if .Values.oidc.admin.roles }}
-            - name: OIDC_ADMIN_ROLES
-              value: {{ join "," .Values.oidc.admin.roles | quote }}
-          {{- end }}
-            - name: OIDC_ROLES_ATTRIBUTE
-              value: {{ .Values.oidc.admin.rolesAttribute | default "groups" | quote }}
-          {{- if .Values.oidc.admin.ignoreRoles }}
-            - name: OIDC_IGNORE_ROLES
-              value: {{ .Values.oidc.admin.ignoreRoles | quote }}
-          {{- end }}
           {{- end }}
         {{- if .Values.extraContainers -}}
           {{ toYaml .Values.extraContainers | nindent 8 }}

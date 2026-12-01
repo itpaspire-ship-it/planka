@@ -81,6 +81,11 @@ const toggleEditMode = (isEnabled) => ({
   },
 });
 
+const focusBoardFilter = () => ({
+  type: ActionTypes.BOARD_FILTER_FOCUS,
+  payload: {},
+});
+
 const updateHomeView = (value) => ({
   type: ActionTypes.HOME_VIEW_UPDATE,
   payload: {
@@ -98,10 +103,25 @@ logout.revokeAccessToken = () => ({
   payload: {},
 });
 
+const showAutoLogoutWarning = (expiresAt) => ({
+  type: ActionTypes.AUTO_LOGOUT_WARNING_SHOW,
+  payload: {
+    expiresAt,
+  },
+});
+
+const dismissAutoLogoutWarning = () => ({
+  type: ActionTypes.AUTO_LOGOUT_WARNING_DISMISS,
+  payload: {},
+});
+
 export default {
   initializeCore,
   toggleFavorites,
   toggleEditMode,
+  focusBoardFilter,
   updateHomeView,
   logout,
+  showAutoLogoutWarning,
+  dismissAutoLogoutWarning,
 };

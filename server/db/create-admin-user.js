@@ -7,11 +7,24 @@
 /* eslint-disable no-console */
 
 const { read } = require('read');
+const validator = require('validator');
+const zxcvbn = require('zxcvbn');
 const initKnex = require('knex');
 
 const knexfile = require('./knexfile');
 
 const knex = initKnex(knexfile);
+
+// The one question in here that is not a value. Default is no, because the
+// thing it guards is destructive and the answer to a prompt nobody read
+// should be the harmless one.
+const confirm = async (question) => {
+  const value = await read({
+    prompt: `${question} [y/N]: `,
+  });
+
+  return /^y(es)?$/i.test(value.trim());
+};
 
 const input = async (fieldName, options = {}) => {
   const readOptions = {
@@ -45,24 +58,128 @@ const input = async (fieldName, options = {}) => {
 
 (async () => {
   try {
-    process.env.DEFAULT_ADMIN_EMAIL = await input('Email', {
-      isRequired: true,
-    });
+    // Set once the operator has confirmed that an account already on this
+    // instance is the one they mean. From there on the seed updates instead of
+    // inserting, and the closing line has to say so.
+    let isExistingUser = false;
 
-    process.env.DEFAULT_ADMIN_PASSWORD = await input('Password', {
-      isRequired: true,
-      isPassword: true,
-    });
+    let isEmailValid = false;
+    while (!isEmailValid) {
+      process.env.DEFAULT_ADMIN_EMAIL = await input('Email', {
+        isRequired: true,
+      });
+
+      if (
+        !validator.isEmail(process.env.DEFAULT_ADMIN_EMAIL) ||
+        process.env.DEFAULT_ADMIN_EMAIL.length > 256
+      ) {
+        console.log('Email must be a valid e-mail address with no more than 256 characters.');
+      } else {
+        const existingUser = await knex('user_account')
+          .where('email', process.env.DEFAULT_ADMIN_EMAIL.toLowerCase())
+          .first();
+
+        if (existingUser) {
+          // Refusing outright was the previous answer, and it shut the only
+          // door back into an instance whose admin password was lost — PLANKA
+          // has no self-service reset in either edition. Letting it through
+          // unremarked is how somebody ends up with a duplicate they never
+          // meant to make. So state which account it is and ask: the accident
+          // is one keystroke from being caught, and the recovery one keystroke
+          // from being possible.
+          console.log(`${process.env.DEFAULT_ADMIN_EMAIL} already belongs to an account:`);
+          console.log(`  Name:     ${existingUser.name}`);
+          console.log(`  Username: ${existingUser.username || '(none)'}`);
+          console.log(`  Role:     ${existingUser.role}`);
+          console.log('');
+          console.log('Continuing replaces its password, name and username with what you enter');
+          console.log('below, makes it an admin, and reactivates it if it was deactivated.');
+          console.log('No second account is created.');
+
+          isEmailValid = await confirm('Update this account?');
+          isExistingUser = isEmailValid;
+
+          if (!isEmailValid) {
+            console.log('Left untouched. Enter a different address, or press Ctrl+C to stop.');
+          }
+        } else {
+          isEmailValid = true;
+        }
+      }
+    }
+
+    let isPasswordValid = false;
+    while (!isPasswordValid) {
+      process.env.DEFAULT_ADMIN_PASSWORD = await input('Password', {
+        isRequired: true,
+        isPassword: true,
+      });
+
+      if (zxcvbn(process.env.DEFAULT_ADMIN_PASSWORD).score >= 2) {
+        isPasswordValid = true;
+      } else {
+        console.log('Password is too weak. Choose a stronger password.');
+      }
+    }
 
     process.env.DEFAULT_ADMIN_NAME = await input('Name', {
       isRequired: true,
     });
 
-    process.env.DEFAULT_ADMIN_USERNAME = await input('Username');
+    while (process.env.DEFAULT_ADMIN_NAME.length > 128) {
+      console.log('Name must be no more than 128 characters.');
+      process.env.DEFAULT_ADMIN_NAME = await input('Name', {
+        isRequired: true,
+      });
+    }
+
+    const USERNAME_REGEX = /^[a-zA-Z0-9]+((_|\.)?[a-zA-Z0-9])*$/;
+
+    let isUsernameValid = false;
+    while (!isUsernameValid) {
+      process.env.DEFAULT_ADMIN_USERNAME = await input('Username');
+
+      if (!process.env.DEFAULT_ADMIN_USERNAME) {
+        break;
+      }
+
+      const isValid =
+        process.env.DEFAULT_ADMIN_USERNAME.length >= 3 &&
+        process.env.DEFAULT_ADMIN_USERNAME.length <= 32 &&
+        USERNAME_REGEX.test(process.env.DEFAULT_ADMIN_USERNAME);
+
+      if (!isValid) {
+        console.log(
+          'Username must be 3-32 characters and contain only letters, digits, underscores, and dots (e.g., john_doe).',
+        );
+      } else {
+        // Excluding this address keeps the check honest in both directions: no
+        // row carries it when the account is new, and when it is not, the
+        // account is allowed to keep the username it already has.
+        const existingUsernameUser = await knex('user_account')
+          .where('username', process.env.DEFAULT_ADMIN_USERNAME.toLowerCase())
+          .whereNot('email', process.env.DEFAULT_ADMIN_EMAIL.toLowerCase())
+          .first();
+
+        if (existingUsernameUser) {
+          console.log('Username is already in use.');
+        } else {
+          isUsernameValid = true;
+        }
+      }
+    }
 
     await knex.seed.run({
       specific: 'default.js',
     });
+
+    if (isExistingUser) {
+      console.log(
+        `Updated ${process.env.DEFAULT_ADMIN_EMAIL}. Its password is the one you entered.`,
+      );
+    } else {
+      console.log(`Created ${process.env.DEFAULT_ADMIN_EMAIL} as an admin.`);
+    }
   } catch (error) {
     process.exitCode = 1;
     throw error;

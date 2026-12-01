@@ -31,6 +31,33 @@ module.exports = {
   },
 
   async fn(inputs) {
+    const {
+      appriseEnabled,
+      appriseAllowedSchemas,
+      appriseBlockedSchemas,
+      outgoingBlockedIps,
+      outgoingBlockedHosts,
+      outgoingAllowedIps,
+      outgoingAllowedHosts,
+    } = sails.config.custom;
+
+    if (!appriseEnabled) {
+      return;
+    }
+
+    const schemaConfig = JSON.stringify({
+      allowedSchemas: appriseAllowedSchemas,
+      blockedSchemas: appriseBlockedSchemas,
+      // Not every notification service goes through the HTTP proxy, so the script
+      // applies the same outgoing rules itself
+      outgoingRules: {
+        blockedIps: outgoingBlockedIps,
+        blockedHosts: outgoingBlockedHosts,
+        allowedIps: outgoingAllowedIps,
+        allowedHosts: outgoingAllowedHosts,
+      },
+    });
+
     try {
       await promisifyExecFile(
         PYTHON_PATH,
@@ -39,6 +66,7 @@ module.exports = {
           JSON.stringify(inputs.services),
           inputs.title,
           JSON.stringify(inputs.bodyByFormat),
+          schemaConfig,
         ],
         {
           env: {
