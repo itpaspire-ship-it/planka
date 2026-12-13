@@ -1,24 +1,23 @@
 /*
-  STEP 1 of 2 - additive changes for EXISTING MSSQL databases created before the
-  upstream sync (plankanban/planka master, merged into mssql-2026.12).
+  STEP 1 of 4 - APPLY: everything additive for an EXISTING MSSQL database created
+  before the upstream sync (plankanban/planka master, merged into mssql-2026.12).
 
-  This file only ADDS columns and one default. It removes nothing, and both the old and
-  the new app build keep working after it runs, so it can be applied ahead of the deployment.
-  The destructive half is a separate file: 002_remove_sso_2026_12.sql.
-
-  Fresh databases do not need either file: ddl/002_tables_core.sql already creates
-  everything in its final shape. The ddl scripts only create what is missing and
-  never alter an existing table, so this script adds the columns they cannot.
+  One self-contained file: it creates the new table, adds the new columns and defaults,
+  then adds the new indexes and primary key. Nothing is removed, and both the old and the
+  new app build keep working after it runs, so it can be applied ahead of the deployment.
+  Safe to run more than once.
 
   Run order on an existing database:
-    1. ddl/002_tables_core.sql                 (creates the new trusted_device table)
-    2. upgrade/001_add_columns_2026_12.sql     (this file)
-    3. ddl/003_indexes.sql                     (new webhook / trusted_device indexes)
-    4. ddl/004_constraints.sql                 (trusted_device primary key)
-    5. deploy the mssql-2026.12 build
-    6. upgrade/002_remove_sso_2026_12.sql      (drops the SSO column and table)
+    1. upgrade/2026_12_01_apply.sql    (this file)
+    2. deploy the mssql-2026.12 build
+    3. upgrade/2026_12_02_delete.sql   (data: deactivate SSO accounts, delete provider links)
+    4. upgrade/2026_12_03_drop.sql     (objects: drop the SSO column and table)
+  Take a backup before step 3.
 
-  Safe to run more than once.
+  Fresh databases do not need any of these: ddl/*.sql already creates everything in its
+  final shape. This file repeats the relevant statements from ddl/002, ddl/003 and ddl/004
+  (the trusted_device table, its index and key, and the two webhook indexes) so that an
+  upgrade is a single file. Keep it in step with those if they change.
 
   MSSQL equivalents of the upstream knex migrations:
     20260807130000_add_two_factor_authentication
@@ -26,10 +25,35 @@
     20260827130000_add_totp_attempt_limit
     20260917000000_add_scope_columns_to_webhook
     20260918000000_add_show_card_counter_to_boards
-  (20260807120000_remove_single_sign_on_support is in 002_remove_sso_2026_12.sql)
+  (20260807120000_remove_single_sign_on_support is split across steps 3 and 4.)
 */
 
-/* ---- bridge for 002: let both builds create users until is_sso_user is dropped -- */
+/* ---- new table: trusted_device (two-factor "remember this device") ------- */
+
+IF OBJECT_ID(N'planka.[trusted_device]', N'U') IS NULL
+BEGIN
+  CREATE TABLE planka.[trusted_device] (
+    id BIGINT NOT NULL CONSTRAINT DF_trusted_device_id DEFAULT (NEXT VALUE FOR planka.next_id_seq),
+    user_id BIGINT NOT NULL,
+    token_hash NVARCHAR(MAX) NOT NULL,
+    user_agent_summary NVARCHAR(MAX) NULL,
+    browser_name NVARCHAR(MAX) NULL,
+    browser_version NVARCHAR(MAX) NULL,
+    os_name NVARCHAR(MAX) NULL,
+    os_version NVARCHAR(MAX) NULL,
+    device_type NVARCHAR(MAX) NULL,
+    device_vendor NVARCHAR(MAX) NULL,
+    device_model NVARCHAR(MAX) NULL,
+    [label] NVARCHAR(MAX) NULL,
+    expires_at DATETIME2(3) NOT NULL,
+    last_used_at DATETIME2(3) NULL,
+    created_at DATETIME2(3) NULL,
+    updated_at DATETIME2(3) NULL
+  );
+END;
+GO
+
+/* ---- bridge for step 4: let both builds create users until is_sso_user is dropped -- */
 
 -- is_sso_user is NOT NULL with no default, and the mssql-2026.12 build no longer writes it,
 -- so with the column still in place every user insert would fail. A default lets the old
@@ -119,5 +143,43 @@ BEGIN
   ALTER TABLE planka.[board]
     ADD show_card_counter BIT NOT NULL
       CONSTRAINT DF_board_show_card_counter DEFAULT (0);
+END;
+GO
+
+/* ---- new indexes and key (columns above must exist first) -------------------- */
+
+IF NOT EXISTS (
+  SELECT 1 FROM sys.indexes
+  WHERE name = 'IX_trusted_device_user_id_expires_at'
+    AND object_id = OBJECT_ID(N'planka.[trusted_device]')
+)
+BEGIN
+  CREATE INDEX IX_trusted_device_user_id_expires_at ON planka.[trusted_device] (user_id, expires_at);
+END;
+GO
+
+IF NOT EXISTS (
+  SELECT 1 FROM sys.indexes
+  WHERE name = 'IX_webhook_project_id'
+    AND object_id = OBJECT_ID(N'planka.[webhook]')
+)
+BEGIN
+  CREATE INDEX IX_webhook_project_id ON planka.[webhook] (project_id);
+END;
+GO
+
+IF NOT EXISTS (
+  SELECT 1 FROM sys.indexes
+  WHERE name = 'IX_webhook_user_id'
+    AND object_id = OBJECT_ID(N'planka.[webhook]')
+)
+BEGIN
+  CREATE INDEX IX_webhook_user_id ON planka.[webhook] (user_id);
+END;
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.key_constraints WHERE name = 'PK_trusted_device' AND parent_object_id = OBJECT_ID(N'planka.[trusted_device]'))
+BEGIN
+  ALTER TABLE planka.[trusted_device] ADD CONSTRAINT PK_trusted_device PRIMARY KEY (id);
 END;
 GO
