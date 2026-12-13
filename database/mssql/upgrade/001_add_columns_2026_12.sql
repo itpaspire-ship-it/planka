@@ -1,44 +1,51 @@
 /*
-  Upgrade for EXISTING MSSQL databases created before the upstream sync
-  (plankanban/planka master, merged into mssql-2026.12).
+  STEP 1 of 2 - additive changes for EXISTING MSSQL databases created before the
+  upstream sync (plankanban/planka master, merged into mssql-2026.12).
 
-  Fresh databases do not need this: ddl/002_tables_core.sql already creates
+  This file only ADDS columns and one default. It removes nothing, and both the old and
+  the new app build keep working after it runs, so it can be applied ahead of the deployment.
+  The destructive half is a separate file: 002_remove_sso_2026_12.sql.
+
+  Fresh databases do not need either file: ddl/002_tables_core.sql already creates
   everything in its final shape. The ddl scripts only create what is missing and
   never alter an existing table, so this script adds the columns they cannot.
 
-  Run order on an existing database:
-    1. ddl/002_tables_core.sql   (creates the new trusted_device table)
-    2. upgrade/001_sync_upstream_2026_12.sql   (this file: alters existing tables)
-    3. ddl/003_indexes.sql       (new webhook / trusted_device indexes)
-    4. ddl/004_constraints.sql   (trusted_device primary key)
+  Run order on an existing database (run_upgrade.cmd does this for you):
+    1. ddl/002_tables_core.sql                 (creates the new trusted_device table)
+    2. upgrade/001_add_columns_2026_12.sql     (this file)
+    3. ddl/003_indexes.sql                     (new webhook / trusted_device indexes)
+    4. ddl/004_constraints.sql                 (trusted_device primary key)
+    5. deploy the mssql-2026.12 build
+    6. upgrade/002_remove_sso_2026_12.sql      (drops the SSO column and table)
 
-  Safe to run more than once. Take a backup first: it drops the SSO column and table.
+  Safe to run more than once.
 
-  These are the MSSQL equivalents of the upstream knex migrations:
-    20260807120000_remove_single_sign_on_support
+  MSSQL equivalents of the upstream knex migrations:
     20260807130000_add_two_factor_authentication
     20260808120000_add_auto_logout_preference
     20260827130000_add_totp_attempt_limit
     20260917000000_add_scope_columns_to_webhook
     20260918000000_add_show_card_counter_to_boards
+  (20260807120000_remove_single_sign_on_support is in 002_remove_sso_2026_12.sql)
 */
 
-/* ---- 20260807120000: single sign-on support removed -------------------- */
+/* ---- bridge for 002: let both builds create users until is_sso_user is dropped -- */
 
--- Accounts provisioned through an identity provider have no local password, so they
--- are deactivated rather than silently left unusable. An admin can set a password and
--- reactivate them afterwards. Dynamic SQL because the column is dropped further down
--- and this batch must still compile once it is gone.
+-- is_sso_user is NOT NULL with no default, and the mssql-2026.12 build no longer writes it,
+-- so with the column still in place every user insert would fail. A default lets the old
+-- build (which still supplies a value) and the new build (which does not) both work.
+-- Dynamic SQL so this batch compiles whether or not the column still exists.
 IF COL_LENGTH(N'planka.user_account', N'is_sso_user') IS NOT NULL
+  AND NOT EXISTS (
+    SELECT 1
+    FROM sys.default_constraints AS dc
+    INNER JOIN sys.columns AS c
+      ON c.object_id = dc.parent_object_id AND c.column_id = dc.parent_column_id
+    WHERE dc.parent_object_id = OBJECT_ID(N'planka.user_account') AND c.name = N'is_sso_user'
+  )
 BEGIN
-  EXEC (N'UPDATE planka.[user_account] SET is_deactivated = 1 WHERE is_sso_user = 1');
-  ALTER TABLE planka.[user_account] DROP COLUMN is_sso_user;
-END;
-GO
-
-IF OBJECT_ID(N'planka.[identity_provider_user]', N'U') IS NOT NULL
-BEGIN
-  DROP TABLE planka.[identity_provider_user];
+  EXEC (N'ALTER TABLE planka.[user_account]
+            ADD CONSTRAINT DF_user_account_is_sso_user DEFAULT (0) FOR is_sso_user');
 END;
 GO
 
