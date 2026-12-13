@@ -10,7 +10,7 @@
   everything in its final shape. The ddl scripts only create what is missing and
   never alter an existing table, so this script adds the columns they cannot.
 
-  Run order on an existing database (run_upgrade.cmd does this for you):
+  Run order on an existing database:
     1. ddl/002_tables_core.sql                 (creates the new trusted_device table)
     2. upgrade/001_add_columns_2026_12.sql     (this file)
     3. ddl/003_indexes.sql                     (new webhook / trusted_device indexes)
