@@ -1,6 +1,6 @@
 /*
-  STEP 4 of 4 - DROP: removes the single sign-on column and table from an EXISTING MSSQL
-  database. DESTRUCTIVE and permanent. Objects only; the data changes are step 3.
+  STEP 5 of 5 - DROP: removes the single sign-on column and table from an EXISTING MSSQL
+  database. DESTRUCTIVE and permanent. Objects only; the data changes are steps 3 and 4.
 
   MSSQL equivalent of the schema half of the upstream knex migration
     20260807120000_remove_single_sign_on_support
@@ -13,11 +13,12 @@
     - TAKE A BACKUP. Nothing here can be undone.
     - Deploy the mssql-2026.12 build first. The old build still reads and writes
       is_sso_user, so dropping the column under it breaks sign-in and user creation.
-    - Run 2026_12_02_delete.sql first. This script stops if it finds a single sign-on
-      account that is still active, which means that step has not been run.
+    - Run 2026_12_02_deactivate_sso_users.sql first. This script stops if it finds a single
+      sign-on account that is still active, which means that step has not been run.
 
-  Runs as one transaction. Safe to run more than once: each drop checks that there is
-  still something to remove.
+  Resuming
+    One transaction: if it fails, nothing was dropped. Fix the cause and run it again.
+    Safe to repeat: each drop checks that there is still something to remove.
 */
 
 SET XACT_ABORT ON;
@@ -37,7 +38,7 @@ END;
 
 IF @active_sso_accounts > 0
 BEGIN
-  THROW 50001, N'Single sign-on accounts are still active. Run 2026_12_02_delete.sql first.', 1;
+  THROW 50001, N'Single sign-on accounts are still active. Run 2026_12_02_deactivate_sso_users.sql first.', 1;
 END;
 
 BEGIN TRANSACTION;

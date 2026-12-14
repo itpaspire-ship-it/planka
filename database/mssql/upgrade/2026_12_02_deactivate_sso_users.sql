@@ -1,13 +1,12 @@
 /*
-  STEP 3 of 4 - DELETE: the data changes of the single sign-on removal, on an EXISTING
-  MSSQL database. Rows only; no table or column is dropped here (that is step 4).
+  STEP 3 of 5 - DEACTIVATE: data change 1 of 2 for the single sign-on removal, on an
+  EXISTING MSSQL database. Rows only; nothing is dropped.
 
   MSSQL equivalent of the data half of the upstream knex migration
     20260807120000_remove_single_sign_on_support
 
   What it does
     - deactivates every account that was provisioned through an identity provider
-    - deletes the identity-provider links (identity_provider_user rows)
 
   Accounts that came from an identity provider have no local password, so they would
   silently become unusable once the flag is gone. They are deactivated instead, which makes
@@ -15,18 +14,22 @@
   reactivate them afterwards.
 
   Before you run it
-    - TAKE A BACKUP. The deleted links cannot be recovered afterwards.
+    - TAKE A BACKUP.
     - Deploy the mssql-2026.12 build first.
 
-  Runs as one transaction: either both changes are made or neither is. Safe to run more
-  than once; once the SSO objects are gone it does nothing.
+  Resuming
+    One transaction: if it fails, nothing was changed. Fix the cause and run it again.
+    Safe to repeat. Accounts already deactivated are left alone, and once is_sso_user has
+    been dropped (step 5) it does nothing.
+    It is independent of 2026_12_03_delete_identity_links.sql; run them in either order.
+    It must run BEFORE 2026_12_04_drop_sso.sql, which needs the column to still be there.
 */
 
 SET XACT_ABORT ON;
 
 BEGIN TRANSACTION;
 
--- Dynamic SQL because the column no longer exists once step 4 has run, and this batch
+-- Dynamic SQL because the column no longer exists once step 5 has run, and this batch
 -- must still compile then.
 IF COL_LENGTH(N'planka.user_account', N'is_sso_user') IS NOT NULL
 BEGIN
@@ -40,16 +43,10 @@ BEGIN
     @count = @deactivated OUTPUT;
 
   PRINT CONCAT(N'Deactivated ', @deactivated, N' single sign-on account(s).');
-END;
-
-IF OBJECT_ID(N'planka.[identity_provider_user]', N'U') IS NOT NULL
+END
+ELSE
 BEGIN
-  DECLARE @deleted INT;
-
-  DELETE FROM planka.[identity_provider_user];
-  SET @deleted = @@ROWCOUNT;
-
-  PRINT CONCAT(N'Deleted ', @deleted, N' identity-provider link(s).');
+  PRINT N'user_account.is_sso_user is already gone. Nothing to deactivate.';
 END;
 
 COMMIT TRANSACTION;

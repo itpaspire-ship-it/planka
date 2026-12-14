@@ -1,5 +1,5 @@
 /*
-  STEP 1 of 4 - APPLY: everything additive for an EXISTING MSSQL database created
+  STEP 1 of 5 - APPLY: everything additive for an EXISTING MSSQL database created
   before the upstream sync (plankanban/planka master, merged into mssql-2026.12).
 
   One self-contained file: it creates the new table, adds the new columns and defaults,
@@ -8,11 +8,14 @@
   Safe to run more than once.
 
   Run order on an existing database:
-    1. upgrade/2026_12_01_apply.sql    (this file)
+    1. upgrade/2026_12_01_apply.sql                  (this file)
     2. deploy the mssql-2026.12 build
-    3. upgrade/2026_12_02_delete.sql   (data: deactivate SSO accounts, delete provider links)
-    4. upgrade/2026_12_03_drop.sql     (objects: drop the SSO column and table)
-  Take a backup before step 3.
+    3. upgrade/2026_12_02_deactivate_sso_users.sql   (data: deactivate SSO accounts)
+    4. upgrade/2026_12_03_delete_identity_links.sql  (data: delete provider links)
+    5. upgrade/2026_12_04_drop_sso.sql               (objects: drop the SSO column and table)
+  Take a backup before step 3. Each step is one transaction and safe to repeat, so if one
+  fails you fix the cause and run that file again; steps already done need no redoing.
+  Steps 3 and 4 are independent of each other, but both come before step 5.
 
   Fresh databases do not need any of these: ddl/*.sql already creates everything in its
   final shape. This file repeats the relevant statements from ddl/002, ddl/003 and ddl/004
@@ -25,7 +28,7 @@
     20260827130000_add_totp_attempt_limit
     20260917000000_add_scope_columns_to_webhook
     20260918000000_add_show_card_counter_to_boards
-  (20260807120000_remove_single_sign_on_support is split across steps 3 and 4.)
+  (20260807120000_remove_single_sign_on_support is split across steps 3, 4 and 5.)
 */
 
 /* ---- new table: trusted_device (two-factor "remember this device") ------- */
@@ -53,7 +56,7 @@ BEGIN
 END;
 GO
 
-/* ---- bridge for step 4: let both builds create users until is_sso_user is dropped -- */
+/* ---- bridge for step 5: let both builds create users until is_sso_user is dropped -- */
 
 -- is_sso_user is NOT NULL with no default, and the mssql-2026.12 build no longer writes it,
 -- so with the column still in place every user insert would fail. A default lets the old
