@@ -150,15 +150,6 @@ const toGanttTask = (card) => {
     return null;
   }
   const assigneeColorIndex = getAssigneeColorIndex(card.primaryUser && card.primaryUser.id);
-  let customClass;
-
-  if (assigneeColorIndex !== null) {
-    customClass = `gantt-assignee-color-${assigneeColorIndex}`;
-  }
-
-  if (card.isClosed) {
-    customClass = customClass ? `${customClass} gantt-task-closed` : 'gantt-task-closed';
-  }
 
   return {
     id: card.id,
@@ -169,8 +160,22 @@ const toGanttTask = (card) => {
     start: formatDate(startDate),
     end: formatDate(endDate),
     progress: getProgress(card),
-    custom_class: customClass,
+    // frappe-gantt passes this to classList.add(), which throws on a space, so it must be
+    // a single class name. The closed style is added after drawing instead.
+    custom_class:
+      assigneeColorIndex === null ? undefined : `gantt-assignee-color-${assigneeColorIndex}`,
+    isClosed: card.isClosed,
   };
+};
+
+const markClosedBars = (wrapperNode, tasks) => {
+  tasks.forEach(({ id, isClosed }) => {
+    const barWrapperNode = wrapperNode.querySelector(`.bar-wrapper[data-id="${id}"]`);
+
+    if (isClosed && barWrapperNode) {
+      barWrapperNode.classList.add('gantt-task-closed');
+    }
+  });
 };
 
 const GanttView = React.memo(({ ganttItems }) => {
@@ -192,7 +197,10 @@ const GanttView = React.memo(({ ganttItems }) => {
     wrapperNode.innerHTML = '';
 
     const updateLabels = () => {
-      requestAnimationFrame(() => positionGanttLabels(wrapperNode));
+      requestAnimationFrame(() => {
+        positionGanttLabels(wrapperNode);
+        markClosedBars(wrapperNode, tasks);
+      });
     };
 
     chartRef.current = new Gantt(wrapperNode, tasks, {
