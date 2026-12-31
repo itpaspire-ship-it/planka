@@ -6,7 +6,6 @@
 const dns = require('dns');
 const { URL } = require('url');
 const { Agent, ProxyAgent } = require('undici');
-const icoToPng = require('ico-to-png');
 const sharp = require('sharp');
 
 const { isPrivateAddress } = require('../../../utils/ip-address');
@@ -217,15 +216,9 @@ module.exports = {
       /* empty */
     }
 
+    // .ico-only icons are skipped: the converter needs the native `lodepng` build
     if (!metadata || metadata.format === 'magick') {
-      try {
-        const buffer = await icoToPng(readedResponse.buffer, 32);
-
-        image = sharp(buffer);
-        metadata = await image.metadata();
-      } catch (error) {
-        return;
-      }
+      return;
     }
 
     const fileManager = sails.hooks['file-manager'].getInstance();
