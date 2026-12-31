@@ -68,25 +68,26 @@ const buildDiscreteConnection = () => {
   };
 };
 
-const buildKnexConnection = () => {
-  const discreteConnection = buildDiscreteConnection();
-  const connection = discreteConnection || process.env.DATABASE_URL;
-  const options = buildMssqlOptions();
-
-  if (Object.keys(options).length === 0) {
-    return connection;
-  }
-
-  if (discreteConnection) {
-    return {
-      ...discreteConnection,
-      options,
-    };
-  }
+// Knex's MSSQL client needs separate fields, it ignores a `connectionString`
+const parseDatabaseUrl = (url) => {
+  const { hostname, port, username, password, pathname } = new URL(url);
 
   return {
-    connectionString: connection,
-    options,
+    server: hostname,
+    ...(port ? { port: Number(port) } : {}),
+    user: decodeURIComponent(username),
+    password: decodeURIComponent(password),
+    database: decodeURIComponent(pathname.slice(1)),
+  };
+};
+
+const buildKnexConnection = () => {
+  const { DATABASE_URL } = process.env;
+  const connection = buildDiscreteConnection() || (DATABASE_URL && parseDatabaseUrl(DATABASE_URL));
+
+  return {
+    ...connection,
+    options: buildMssqlOptions(),
   };
 };
 

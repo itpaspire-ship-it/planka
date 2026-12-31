@@ -380,6 +380,16 @@ const main = async () => {
     return;
   }
 
+  const { server, host } = knexfile.connection;
+
+  if (!server && !host) {
+    console.error(
+      'No database configured. Set DATABASE_URL (or DATABASE_HOST, DATABASE_USERNAME and DATABASE_NAME) in server/.env or the environment.',
+    );
+    process.exitCode = 1;
+    return;
+  }
+
   const knex = initKnex(knexfile);
 
   try {
