@@ -40,6 +40,15 @@ for f in /absolute/path/to/export/*.sql; do
 done
 ```
 
+On Windows PowerShell:
+
+```powershell
+foreach ($f in Get-ChildItem C:\path\to\export\*.sql | Sort-Object Name) {
+  psql "postgresql://user:password@host:5432/planka" -f $f.FullName
+  if ($LASTEXITCODE -ne 0) { break }
+}
+```
+
 It stops at the first error. Each file is one transaction and skips rows that are already there, so
 after fixing the problem you can run the loop again. Do this before starting Planka again.
 

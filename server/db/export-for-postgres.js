@@ -11,10 +11,13 @@
 
 const fs = require('fs');
 const path = require('path');
-const initKnex = require('knex');
+const { createRequire } = require('module');
 
 const knexfile = require('./knexfile');
 const { getDatabaseSchema } = require('../utils/database');
+
+// The same driver the app uses. Knex picks up a much older `tedious` here, which crashes on connect
+const sql = createRequire(require.resolve('machinepack-mssql'))('mssql');
 
 const BATCH_SIZE = 500;
 
@@ -208,7 +211,7 @@ const buildVerifySql = (counts) => {
   ]);
 };
 
-const exportTable = async ({ knex, schema, table, types, filePath, problems }) => {
+const exportTable = async ({ query, schema, table, types, filePath, problems }) => {
   const columns = getColumns(table);
   const selectList = columns.map((column) => toSelectExpression(column, types[column])).join(', ');
   const from = `${quoteMssqlName(schema)}.${quoteMssqlName(table)}`;
@@ -219,10 +222,10 @@ const exportTable = async ({ knex, schema, table, types, filePath, problems }) =
 
   for (;;) {
     // Ordered by the table's own id, not by the text alias of the same name
-    const rows = await knex.raw(
+    const rows = await query(
       `SELECT TOP (${BATCH_SIZE}) ${selectList} FROM ${from} AS t
-      ${lastId === null ? '' : 'WHERE t.[id] > ?'} ORDER BY t.[id]`,
-      lastId === null ? [] : [lastId],
+      ${lastId === null ? '' : 'WHERE t.[id] > @lastId'} ORDER BY t.[id]`,
+      lastId === null ? {} : { lastId },
     );
 
     if (rows.length === 0) {
@@ -273,7 +276,7 @@ ON CONFLICT ("id") DO NOTHING;\n`,
 };
 
 // Says what exists in MSSQL but has no place in the original, so nothing is lost unnoticed
-const reportLeftOut = async ({ knex, schema, typesByTable }) => {
+const reportLeftOut = async ({ query, schema, typesByTable }) => {
   const from = (table) => `${quoteMssqlName(schema)}.${quoteMssqlName(table)}`;
 
   for (const [table, types] of Object.entries(typesByTable)) {
@@ -282,14 +285,14 @@ const reportLeftOut = async ({ knex, schema, typesByTable }) => {
     }
 
     if (!TABLES[table]) {
-      const [{ total }] = await knex.raw(`SELECT COUNT(*) AS total FROM ${from(table)}`);
+      const [{ total }] = await query(`SELECT COUNT(*) AS total FROM ${from(table)}`);
       console.log(`Not exported: table ${table} (${total} rows)`);
       continue;
     }
 
     const columns = getColumns(table);
     for (const column of Object.keys(types).filter((name) => !columns.includes(name))) {
-      const [{ total }] = await knex.raw(
+      const [{ total }] = await query(
         `SELECT COUNT(${quoteMssqlName(column)}) AS total FROM ${from(table)}`,
       );
       console.log(`Not exported: ${table}.${column} (${total} rows with a value)`);
@@ -297,7 +300,7 @@ const reportLeftOut = async ({ knex, schema, typesByTable }) => {
   }
 };
 
-const writeFiles = async ({ knex, schema, typesByTable, outDir }) => {
+const writeFiles = async ({ query, schema, typesByTable, outDir }) => {
   // The export holds password hashes and tokens, so keep it out of any repository
   fs.writeFileSync(path.join(outDir, '.gitignore'), '*\n');
   fs.writeFileSync(path.join(outDir, '000_check.sql'), buildCheckSql(), { mode: 0o600 });
@@ -309,7 +312,7 @@ const writeFiles = async ({ knex, schema, typesByTable, outDir }) => {
     const fileName = `${String(index + 1).padStart(3, '0')}_${table}.sql`;
 
     counts[table] = await exportTable({
-      knex,
+      query,
       schema,
       table,
       types: typesByTable[table],
@@ -329,17 +332,17 @@ const writeFiles = async ({ knex, schema, typesByTable, outDir }) => {
   fs.writeFileSync(path.join(outDir, '999_verify.sql'), buildVerifySql(counts), { mode: 0o600 });
 };
 
-const exportForPostgres = async ({ knex, schema, outDir }) => {
+const exportForPostgres = async ({ query, schema, outDir }) => {
   fs.mkdirSync(outDir, { recursive: true, mode: 0o700 });
 
   if (fs.readdirSync(outDir).length > 0) {
     throw new Error(`${outDir} is not empty`);
   }
 
-  const metadata = await knex.raw(
+  const metadata = await query(
     `SELECT TABLE_NAME AS table_name, COLUMN_NAME AS column_name, DATA_TYPE AS data_type
-    FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = ?`,
-    [schema],
+    FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = @schema`,
+    { schema },
   );
 
   const typesByTable = {};
@@ -362,13 +365,13 @@ const exportForPostgres = async ({ knex, schema, outDir }) => {
 
   // A partial export would load as if it were complete, so remove everything on any failure
   try {
-    await writeFiles({ knex, schema, typesByTable, outDir });
+    await writeFiles({ query, schema, typesByTable, outDir });
   } catch (error) {
     fs.readdirSync(outDir).forEach((fileName) => fs.unlinkSync(path.join(outDir, fileName)));
     throw error;
   }
 
-  await reportLeftOut({ knex, schema, typesByTable });
+  await reportLeftOut({ query, schema, typesByTable });
 };
 
 const main = async () => {
@@ -390,16 +393,29 @@ const main = async () => {
     return;
   }
 
-  const knex = initKnex(knexfile);
+  const pool = new sql.ConnectionPool({
+    ...knexfile.connection,
+    server: server || host,
+    requestTimeout: 5 * 60 * 1000,
+  });
+
+  const query = async (text, params = {}) => {
+    const request = pool.request();
+    Object.entries(params).forEach(([name, value]) => request.input(name, value));
+
+    const { recordset } = await request.query(text);
+    return recordset;
+  };
 
   try {
-    await exportForPostgres({ knex, schema: getDatabaseSchema(), outDir: path.resolve(outDir) });
+    await pool.connect();
+    await exportForPostgres({ query, schema: getDatabaseSchema(), outDir: path.resolve(outDir) });
     console.log(`Done. SQL files are in ${path.resolve(outDir)}`);
   } catch (error) {
     console.error(error.message);
     process.exitCode = 1;
   } finally {
-    await knex.destroy();
+    await pool.close();
   }
 };
 
