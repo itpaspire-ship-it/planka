@@ -125,7 +125,9 @@ module.exports.custom = {
 
   // Location to receive uploaded files in. Default (non-string value) is a Sails-specific location.
   uploadsTempPath: null,
-  uploadsBasePath: path.join(sails.config.appPath, 'data'),
+  uploadsBasePath: path.resolve(
+    process.env.UPLOADS_BASE_PATH || path.join(sails.config.appPath, 'data'),
+  ),
 
   faviconsPathSegment: 'protected/favicons',
   userAvatarsPathSegment: 'protected/user-avatars',
